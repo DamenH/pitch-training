@@ -90,6 +90,7 @@
   });
 
   const showTally = $derived(question.kind !== 'sing-practice');
+  const singing = $derived(kind === 'sing-practice' || kind === 'sing-test');
 </script>
 
 <div class="stack exercise">
@@ -97,6 +98,19 @@
     <span>{s.enabledPitchClasses.length === 12 ? 'All notes' : `${s.enabledPitchClasses.length} of 12 notes`}</span>
     {#if showTally}
       <span aria-label={`This session: ${correct} correct out of ${answered}`}>Session {correct}/{answered}</span>
+    {/if}
+    {#if singing}
+      <!-- Practice: the live meter shows while you sing, and nothing is scored. -->
+      <label class="live" title="Show your pitch while you sing. Nothing is scored.">
+        <span>Live pitch</span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          checked={s.testLivePitch}
+          onchange={(e) => settings.update({ testLivePitch: e.currentTarget.checked })}
+        />
+      </label>
     {/if}
   </p>
 
@@ -117,6 +131,17 @@
 <style>
   .exercise {
     flex: 1;
+  }
+  .live {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+    font-weight: 600;
+  }
+  .live .switch {
+    transform: scale(0.8);
+    transform-origin: right center;
   }
   .meta {
     display: flex;

@@ -14,6 +14,10 @@
   import TapPage from './pages/TapPage.svelte';
   import IdentifyTempoPage from './pages/IdentifyTempoPage.svelte';
   import { testModes } from './lib/testMode.svelte';
+  import { readModes } from './lib/readMode.svelte';
+  import { settings } from './lib/settings.svelte';
+  import ReadNamePage from './pages/ReadNamePage.svelte';
+  import ReadSingPage from './pages/ReadSingPage.svelte';
   import Icon, { type IconName } from './components/Icon.svelte';
 
   interface NavItem {
@@ -26,7 +30,7 @@
     { route: 'reference', label: 'Reference', icon: 'piano' },
     { route: 'identify', label: 'Identify', icon: 'ear' },
     { route: 'tune', label: 'Tune', icon: 'tune' },
-    { route: 'sing-practice', label: 'Sing', icon: 'mic' },
+    { route: 'read', label: 'Read', icon: 'staff' },
     { route: 'test', label: 'Test', icon: 'check' },
   ];
   const IMPORT: NavItem = { route: 'import', label: 'Import', icon: 'plus' };
@@ -39,7 +43,7 @@
     reference: 'Reference',
     identify: 'Identify',
     tune: 'Tune',
-    'sing-practice': 'Sing',
+    read: 'Read',
     test: 'Test',
     import: 'Import',
     settings: 'Settings',
@@ -51,7 +55,7 @@
     reference: '1120px',
     identify: '640px',
     tune: '640px',
-    'sing-practice': '640px',
+    read: '640px',
     test: '640px',
     import: '640px',
     settings: '920px',
@@ -64,7 +68,9 @@
   const identifyKind = $derived(identifyModes.value === 'tempo' ? null : IDENTIFY_MODE_KINDS[identifyModes.value]);
   const modes = $derived(modesFor(router.current));
   /** Exercise screens fill the height on phones, so their answer controls sit above the tab bar. */
-  const fills = $derived(router.current === 'identify' || router.current === 'tune' || (router.current === 'test' && testModes.value === 'tap'));
+  const fills = $derived(
+    router.current === 'identify' || router.current === 'tune' || router.current === 'read' || (router.current === 'test' && testModes.value === 'tap'),
+  );
 
   $effect(() => {
     const title = modes ? `${TITLES[router.current]} ${modes.labels[modes.value]}` : TITLES[router.current];
@@ -176,10 +182,14 @@
       {#if identifyKind === null}<IdentifyTempoPage />{:else}{#key identifyKind}<ExercisePage kind={identifyKind} />{/key}{/if}
     {:else if router.current === 'tune'}
       {#if tuneModes.value === 'pitch'}<TunePitchPage />{:else}<TuneTempoPage />{/if}
-    {:else if router.current === 'sing-practice'}
-      <ExercisePage kind="sing-practice" />
+    {:else if router.current === 'read'}
+      {#if readModes.value === 'name'}<ReadNamePage />{:else}<ReadSingPage />{/if}
     {:else if router.current === 'test'}
-      {#if testModes.value === 'sing'}<ExercisePage kind="sing-test" />{:else}<TapPage />{/if}
+      {#if testModes.value === 'sing'}
+        {#key settings.value.testLivePitch}
+          <ExercisePage kind={settings.value.testLivePitch ? 'sing-practice' : 'sing-test'} />
+        {/key}
+      {:else}<TapPage />{/if}
     {:else if router.current === 'import'}
       <ImportPage />
     {:else if router.current === 'settings'}

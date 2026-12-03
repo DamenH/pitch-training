@@ -1,7 +1,7 @@
 {
   "name": "Pitch Training",
   "short_name": "Pitch",
-  "description": "Practise identifying and singing musical notes, entirely in your browser.",
+  "description": "Practise identifying, singing and reading musical notes, entirely in your browser.",
   "start_url": "./",
   "id": "./",
   "scope": "./",
@@ -18,7 +18,7 @@
   "shortcuts": [
     { "name": "Identify", "short_name": "Identify", "url": "./#/identify/notes" },
     { "name": "Tune", "short_name": "Tune", "url": "./#/tune/pitch" },
-    { "name": "Sing", "short_name": "Sing", "url": "./#/sing-practice" },
+    { "name": "Read", "short_name": "Read", "url": "./#/read/name" },
     { "name": "Test", "short_name": "Test", "url": "./#/test/sing" },
     { "name": "Reference", "short_name": "Reference", "url": "./#/reference" }
   ],

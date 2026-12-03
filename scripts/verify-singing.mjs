@@ -90,12 +90,19 @@ export async function verifySinging(page, url) {
   await page.goto(`${url}#/settings`);
   await scramble.uncheck();
   // Practice keeps its live meter, sharing the detector but not the capture workflow.
+  // The old Sing tab's link opens Test → Sing with Live pitch switched on.
   await page.goto(`${url}#/sing-practice`);
+  await expect(page.getByRole('heading', { name: 'Test', exact: true })).toBeVisible();
+  assert.equal(new URL(page.url()).hash, '#/test/sing');
+  const live = page.getByRole('switch', { name: 'Live pitch', exact: true });
+  await expect(live).toBeChecked();
   await page.getByRole('button', { name: 'Start microphone', exact: true }).click();
   await expect(page.locator('.sing .meter .hint')).toContainText('On target');
   await expect(check).toHaveCount(0);
   await expect(progress).toHaveCount(0);
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await live.uncheck();
+  await expect(check).toBeVisible();
   await page.evaluate(async () => {
     const test = globalThis.singCaptureTest;
     navigator.mediaDevices.getUserMedia = test.original;
@@ -148,7 +155,7 @@ export async function verifyScramble(page, url) {
   await page.goto(`${url}#/settings`);
   await expect(scramble).toBeChecked();
   await scramble.uncheck();
-  await page.goto(`${url}#/sing-practice`);
+  await page.goto(`${url}#/test/sing`);
   await expect(page.getByText('Scramble', { exact: true })).toHaveCount(0);
   console.log('  scramble: plays a run on Next note only when enabled and persists as one app-wide setting');
 }

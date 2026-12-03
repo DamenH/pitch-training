@@ -9,6 +9,9 @@
   } from '../domain/music';
   import {
     allPitchClasses,
+    READ_TOLERANCE_MAX,
+    READ_TOLERANCE_MIN,
+    type ReadClefChoice,
     DURATION_MAX,
     DURATION_MIN,
     naturalPitchClasses,
@@ -44,6 +47,7 @@
   import Icon from '../components/Icon.svelte';
   import Sheet from '../components/Sheet.svelte';
   import TempoMark from '../components/TempoMark.svelte';
+  import { readProgress } from '../lib/readProgress.svelte';
 
   const s = $derived(settings.value);
   let notice = $state('');
@@ -117,6 +121,8 @@
   const KEYBOARD_SIZES: [ReferenceOctaves, string][] = [[1, '1 octave'], [2, '2 octaves'], [3, '3 octaves']];
   const SCORING: [ScoringPolicy, string][] = [['pitch-class', 'Any octave'], ['exact', 'Exact octave']];
   const TARGET_STYLES: [TempoTargetStyle, string][] = [['number', 'Number'], ['mark', 'Mark'], ['term', 'Term']];
+  const READ_CLEFS: [ReadClefChoice, string][] = [['auto', 'Auto'], ['treble', 'Treble'], ['bass', 'Bass']];
+  let confirmReadReset = $state(false);
   const IDENTIFY_ANSWERS: [TempoIdentifyAnswer, string][] = [['term', 'Term'], ['number', 'Number']];
 </script>
 
@@ -402,6 +408,50 @@
     </label>
   </section>
 
+  <section aria-labelledby="read-h">
+    <h2 id="read-h" class="eyebrow">Read</h2>
+    <div class="item stacked">
+<fieldset class="field">
+      <legend>Clef for singing</legend>
+      <div class="segmented">
+        {#each READ_CLEFS as [value, label] (value)}
+          <label class:checked={s.readClef === value}>
+            <input type="radio" name="settings-read-clef" {value} checked={s.readClef === value}
+              onchange={() => settings.update({ readClef: value })} />
+            {label}
+          </label>
+        {/each}
+      </div>
+    </fieldset>
+    <p class="muted small">Auto picks bass or treble from your vocal range.</p>
+    </div>
+    <label class="field item">
+      <span>Before each phrase</span>
+      <select value={s.readKeyReference} onchange={(e) => settings.update({ readKeyReference: e.currentTarget.value === 'note' ? 'note' : 'chord' })}>
+        <option value="chord">Home chord, then the first note</option>
+        <option value="note">Home note, then the first note</option>
+      </select>
+    </label>
+    <label class="field item">
+      <span>Interval tolerance <output>±{s.readToleranceCents}¢</output></span>
+      <input type="range" min={READ_TOLERANCE_MIN} max={READ_TOLERANCE_MAX} step="5" value={s.readToleranceCents}
+        oninput={(e) => settings.update({ readToleranceCents: Number(e.currentTarget.value) })} />
+    </label>
+    <label class="item toggle">
+      <span>Play the note after naming it</span>
+      <input type="checkbox" role="switch" class="switch" checked={s.readPlayOnAnswer}
+        onchange={(e) => settings.update({ readPlayOnAnswer: e.currentTarget.checked })} />
+    </label>
+    <label class="item toggle">
+      <span>Show my voice on the staff while singing</span>
+      <input type="checkbox" role="switch" class="switch" checked={s.readShowPitch}
+        onchange={(e) => settings.update({ readShowPitch: e.currentTarget.checked })} />
+    </label>
+    <div class="item">
+      <button type="button" class="btn danger small" onclick={() => { confirmReadReset = true; }}>Reset Read progress</button>
+    </div>
+  </section>
+
   <section aria-labelledby="disp-h">
     <h2 id="disp-h" class="eyebrow">Display &amp; data</h2>
     <div class="item">
@@ -451,6 +501,13 @@
 
   <InstallApp />
 </div>
+
+<Sheet bind:open={confirmReadReset} label="Reset Read progress">
+  <p class="sheet-title">Reset Read progress?</p>
+  <p class="sheet-text">Both paths start again from the first stage. History is kept.</p>
+  <button type="button" class="btn danger block" onclick={() => { readProgress.reset(); confirmReadReset = false; }}>Reset progress</button>
+  <button type="button" class="btn plain block" onclick={() => { confirmReadReset = false; }}>Cancel</button>
+</Sheet>
 
 <Sheet bind:open={confirmReset} label="Reset settings">
   <p class="sheet-title">Reset all settings?</p>

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { ALL_PITCH_CLASSES, noteName, pitchClassName } from '../domain/music';
   import {
+    isReadExercise,
     isTempoExercise,
+    readStats,
     summarize,
     tempoStats,
     tuneStats,
@@ -12,6 +14,7 @@
     type TuneStats,
   } from '../domain/history';
   import { describeTempoError } from '../domain/tempo';
+  import { intervalName } from '../domain/readSing';
   import { history } from '../lib/history.svelte';
   import { settings } from '../lib/settings.svelte';
   import { href } from '../lib/router.svelte';
@@ -24,6 +27,17 @@
   const recent = $derived(history.entries.slice(-25).reverse());
   const tune = $derived(tuneStats(history.entries));
   const tempo = $derived(tempoStats(history.entries));
+  const reading = $derived(readStats(history.entries));
+
+  function intervalLabel(semitones: number): string {
+    return `${intervalName(semitones)} ${semitones > 0 ? 'up' : 'down'}`;
+  }
+
+  function driftText(cents: number | null): string {
+    if (cents === null) return '—';
+    const r = Math.round(cents);
+    return Math.abs(r) < 5 ? 'steady' : `${signedCents(r)} (${r > 0 ? 'sharp' : 'flat'})`;
+  }
 
   function tempoMiss(t: TempoStats): string {
     return t.meanMiss === null ? '—' : `${t.meanMiss.toFixed(1)}%`;
@@ -60,7 +74,9 @@
       if (e.answerBpm === null) return '—';
       return `${Math.round(e.answerBpm)} BPM${e.tempoErrorPct === null ? '' : ` (${describeTempoError(e.tempoErrorPct)})`}`;
     }
+    if (e.exercise === 'read-sing') return e.intervalCents === null ? '—' : `${signedCents(e.intervalCents)}${e.helped ? ' (hint)' : ''}`;
     if (e.answer === null || e.targetPitchClass === null) return '—';
+    if (e.exercise === 'read-name') return noteName(e.answer, s.spelling);
     if (e.exercise === 'identify') return pitchClassName(e.answer as 0, s.spelling);
     if (e.exercise === 'identify-octave') return `${pitchClassName(e.targetPitchClass, s.spelling)}${e.answer}`;
     if (e.exercise === 'identify-chroma') return e.answer === 1 ? 'same' : 'different';
@@ -75,6 +91,8 @@
       return e.exercise === 'identify-tempo' ? `${e.targetTerm} (${e.targetBpm} BPM)` : e.targetTerm;
     }
     if (e.targetMidi === null || e.targetPitchClass === null) return '—';
+    if (e.exercise === 'read-sing' && e.writtenInterval !== null) return `${intervalLabel(e.writtenInterval)} to ${noteName(e.targetMidi, s.spelling)}`;
+    if (e.exercise === 'read-name') return `${noteName(e.targetMidi, s.spelling)}${e.clef ? ` (${e.clef})` : ''}`;
     if (e.exercise === 'identify-chroma') {
       const second = e.comparisonMidi === null ? '?' : noteName(e.comparisonMidi, s.spelling);
       return `${noteName(e.targetMidi, s.spelling)} → ${second}`;
@@ -102,6 +120,8 @@
     ['identify-tempo', 'Identify tempo'],
     ['tune-tempo', 'Tune tempo'],
     ['test-tap', 'Test tap'],
+    ['read-name', 'Read name'],
+    ['read-sing', 'Read sing (intervals)'],
   ] as const;
   const TEMPO_EXERCISES = EXERCISES.filter((e): e is Extract<(typeof EXERCISES)[number], readonly [TempoExercise, string]> =>
     isTempoExercise(e[0]),
@@ -116,6 +136,8 @@
     'identify-tempo': 'Identify tempo',
     'tune-tempo': 'Tune tempo',
     'test-tap': 'Test tap',
+    'read-name': 'Read name',
+    'read-sing': 'Read sing',
   };
 </script>
 
@@ -128,7 +150,7 @@
     <div class="empty">
       <span class="glyph"><Icon name="chart" size={28} /></span>
       <p class="lead">No answers yet</p>
-      <p class="muted small">Results from Identify, Tune and Test appear here.</p>
+      <p class="muted small">Results from Identify, Tune, Read and Test appear here.</p>
     </div>
   {:else}
     <section class="summary" aria-label="Summary">
@@ -142,8 +164,8 @@
       <ul class="exercises">
         {#each EXERCISES as [key, label] (key)}
           {@const t = summary.byExercise[key]}
-          <!-- Tempo exercises are listed once tried, so the list stays short. -->
-          {#if !isTempoExercise(key) || t.answered + t.noDetection > 0}
+          <!-- Tempo and Read exercises are listed once tried, so the list stays short. -->
+          {#if !(isTempoExercise(key) || isReadExercise(key)) || t.answered + t.noDetection > 0}
           <li>
             <span class="name">{label}</span>
             <span class="stat">{pct(t)}</span>
@@ -185,6 +207,48 @@
             {/if}
           {/each}
         </ul>
+      </section>
+    {/if}
+
+    {#if reading.name.length > 0 || reading.intervals.length > 0}
+      <section aria-labelledby="read-h">
+        <h2 id="read-h" class="eyebrow">Reading</h2>
+        {#if reading.name.length > 0}
+          <ul class="exercises">
+            {#each reading.name as n (n.clef)}
+              <li>
+                <span class="name">Naming, {n.clef} clef</span>
+                <span class="stat">{n.accuracy === null ? '—' : `${Math.round(n.accuracy * 100)}%`}</span>
+                <span class="muted small">{n.answered} named · {secs(n.medianMs)} typical</span>
+              </li>
+            {/each}
+          </ul>
+          {#if reading.missed.length > 0}
+            <p class="small">
+              <span class="muted">Missed most:</span>
+              {reading.missed.map((m) => `${noteName(m.midi, s.spelling)} ${m.clef} (${m.misses})`).join(' · ')}
+            </p>
+          {/if}
+        {/if}
+        {#if reading.intervals.length > 0}
+          <ul class="bars intervals" aria-label="Sung intervals">
+            {#each reading.intervals as iv (iv.semitones)}
+              <li>
+                <span class="pc">{intervalLabel(iv.semitones)}</span>
+                <span class="bar" aria-hidden="true">
+                  <span class="fill" style:width={`${(iv.correct / iv.sung) * 100}%`}></span>
+                </span>
+                <span class="num">{Math.round((iv.correct / iv.sung) * 100)}% <span class="muted">{iv.correct}/{iv.sung}</span></span>
+              </li>
+            {/each}
+          </ul>
+          {#if reading.drift.phrases > 0}
+            <p class="muted small">
+              Drift over a phrase: {driftText(reading.drift.mean)} on average, {Math.round(reading.drift.meanAbs ?? 0)}¢ either way,
+              over {reading.drift.phrases} {reading.drift.phrases === 1 ? 'phrase' : 'phrases'}. Drift never counts against reading.
+            </p>
+          {/if}
+        {/if}
       </section>
     {/if}
 
@@ -239,6 +303,13 @@
 </Sheet>
 
 <style>
+  .bars.intervals li {
+    grid-template-columns: minmax(8.5em, auto) 1fr 6.5em;
+  }
+  .intervals .pc {
+    font-weight: 600;
+    font-size: var(--text-sm);
+  }
   .history {
     display: flex;
     flex-direction: column;

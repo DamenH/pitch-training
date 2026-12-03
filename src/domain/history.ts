@@ -5,7 +5,9 @@ import type { ScoringPolicy } from './settings';
 import type { TempoResult, TempoTarget } from './tempo';
 
 export type TempoExercise = 'identify-tempo' | 'tune-tempo' | 'test-tap';
-export type HistoryExercise = 'identify' | 'identify-octave' | 'identify-chroma' | 'anchor-tune' | 'sing-test' | TempoExercise;
+export type ReadExercise = 'read-name' | 'read-sing';
+export type HistoryExercise = 'identify' | 'identify-octave' | 'identify-chroma' | 'anchor-tune' | 'sing-test' | TempoExercise | ReadExercise;
+const READ_EXERCISES: readonly ReadExercise[] = ['read-name', 'read-sing'];
 const TEMPO_EXERCISES: readonly TempoExercise[] = ['identify-tempo', 'tune-tempo', 'test-tap'];
 const HISTORY_EXERCISES: readonly HistoryExercise[] = [
   'identify',
@@ -14,7 +16,12 @@ const HISTORY_EXERCISES: readonly HistoryExercise[] = [
   'anchor-tune',
   'sing-test',
   ...TEMPO_EXERCISES,
+  ...READ_EXERCISES,
 ];
+
+export function isReadExercise(exercise: HistoryExercise): exercise is ReadExercise {
+  return (READ_EXERCISES as readonly string[]).includes(exercise);
+}
 
 export function isTempoExercise(exercise: HistoryExercise): exercise is TempoExercise {
   return (TEMPO_EXERCISES as readonly string[]).includes(exercise);
@@ -55,11 +62,22 @@ export interface HistoryEntry {
   targetTerm: string | null;
   /** Identify tempo by term: the term chosen. */
   answerTerm: string | null;
+  /** Read only: the stage id, and the clef the note was written in. */
+  stage: string | null;
+  clef: 'treble' | 'bass' | null;
+  /** Read sing only: the written interval into this note (signed semitones), and how far off it was sung (cents). */
+  writtenInterval: number | null;
+  intervalCents: number | null;
+  /** Read sing only, on a phrase's last note: how far the voice drifted over the phrase (cents). */
+  driftCents: number | null;
+  /** Read sing only: sung after a hint. */
+  helped: boolean | null;
   /** Milliseconds from question start (identify: first playback) to submission. */
   responseMs: number;
 }
 
 const NO_TEMPO = { targetBpm: null, answerBpm: null, tempoErrorPct: null, targetTerm: null, answerTerm: null } as const;
+const NO_READ = { stage: null, clef: null, writtenInterval: null, intervalCents: null, driftCents: null, helped: null } as const;
 
 export function entryFromResult(
   question: Question,
@@ -76,6 +94,7 @@ export function entryFromResult(
     cold: null,
     exact: null,
     ...NO_TEMPO,
+    ...NO_READ,
     responseMs: Math.max(0, Math.round(opts.responseMs)),
   };
   if (result.kind === 'identify') {
@@ -140,6 +159,7 @@ export function entryFromTune(
     cold: round.cold,
     exact: round.exact,
     ...NO_TEMPO,
+    ...NO_READ,
     responseMs: Math.max(0, Math.round(opts.responseMs)),
   };
 }
@@ -172,6 +192,75 @@ export function entryFromTempo(
     tempoErrorPct: opts.answerTerm === undefined ? oneDecimal(result.errorPct) : null,
     targetTerm: target.term,
     answerTerm: opts.answerTerm ?? null,
+    ...NO_READ,
+    responseMs: Math.max(0, Math.round(opts.responseMs)),
+  };
+}
+
+/** Read → Name: one named note. `answer` is the MIDI note named (letter, accidental and octave as asked). */
+export function entryFromReadName(
+  opts: { stage: string; clef: 'treble' | 'bass'; targetMidi: number; answerMidi: number; correct: boolean; responseMs: number; date?: Date },
+): HistoryEntry {
+  return {
+    date: (opts.date ?? new Date()).toISOString(),
+    exercise: 'read-name',
+    mixed: false,
+    targetMidi: opts.targetMidi,
+    targetPitchClass: toPitchClass(opts.targetMidi),
+    outcome: opts.correct ? 'correct' : 'incorrect',
+    answer: opts.answerMidi,
+    comparisonMidi: null,
+    cents: null,
+    startMidi: null,
+    cold: null,
+    exact: null,
+    policy: null,
+    ...NO_TEMPO,
+    stage: opts.stage,
+    clef: opts.clef,
+    writtenInterval: null,
+    intervalCents: null,
+    driftCents: null,
+    helped: null,
+    responseMs: Math.max(0, Math.round(opts.responseMs)),
+  };
+}
+
+/** Read → Sing: one sung interval, into `targetMidi` (as written, in the sung octave). */
+export function entryFromReadSing(opts: {
+  stage: string;
+  clef: 'treble' | 'bass';
+  targetMidi: number;
+  sungMidi: number;
+  writtenInterval: number;
+  intervalCents: number;
+  correct: boolean;
+  helped: boolean;
+  driftCents: number | null;
+  responseMs: number;
+  date?: Date;
+}): HistoryEntry {
+  return {
+    date: (opts.date ?? new Date()).toISOString(),
+    exercise: 'read-sing',
+    mixed: false,
+    targetMidi: opts.targetMidi,
+    targetPitchClass: toPitchClass(opts.targetMidi),
+    outcome: opts.correct ? 'correct' : 'incorrect',
+    answer: Math.round(opts.sungMidi * 100) / 100,
+    comparisonMidi: null,
+    cents: null,
+    startMidi: null,
+    cold: null,
+    exact: null,
+    policy: null,
+    ...NO_TEMPO,
+    stage: opts.stage,
+    clef: opts.clef,
+    writtenInterval: opts.writtenInterval,
+    intervalCents: Math.round(opts.intervalCents),
+    driftCents: opts.driftCents === null ? null : Math.round(opts.driftCents),
+    helped: opts.helped,
     responseMs: Math.max(0, Math.round(opts.responseMs)),
   };
 }
@@ -225,7 +314,8 @@ export function summarize(entries: readonly HistoryEntry[]): HistorySummary {
   // Chroma answers say "same" or "different", not which note it was, and tuning is a different
   // skill from naming, so neither counts towards a note.
   const byNote = entries.filter(
-    (e) => e.exercise !== 'identify-chroma' && e.exercise !== 'anchor-tune' && !isTempoExercise(e.exercise),
+    (e) =>
+      e.exercise !== 'identify-chroma' && e.exercise !== 'anchor-tune' && !isTempoExercise(e.exercise) && !isReadExercise(e.exercise),
   );
   const byPitchClass = {} as Record<PitchClass, Tally>;
   for (const pc of ALL_PITCH_CLASSES) byPitchClass[pc] = tally(byNote.filter((e) => e.targetPitchClass === pc));
@@ -240,6 +330,8 @@ export function summarize(entries: readonly HistoryEntry[]): HistorySummary {
       'identify-tempo': tally(entries.filter((e) => e.exercise === 'identify-tempo')),
       'tune-tempo': tally(entries.filter((e) => e.exercise === 'tune-tempo')),
       'test-tap': tally(entries.filter((e) => e.exercise === 'test-tap')),
+      'read-name': tally(entries.filter((e) => e.exercise === 'read-name')),
+      'read-sing': tally(entries.filter((e) => e.exercise === 'read-sing')),
     },
     byPitchClass,
   };
@@ -284,6 +376,70 @@ export function tempoStats(entries: readonly HistoryEntry[]): Record<TempoExerci
   return out;
 }
 
+export interface ReadNameStats {
+  clef: 'treble' | 'bass';
+  answered: number;
+  accuracy: number | null;
+  /** Median time of right answers, ms. */
+  medianMs: number | null;
+}
+
+export interface IntervalStat {
+  /** Signed semitones: positive going up. */
+  semitones: number;
+  sung: number;
+  correct: number;
+}
+
+export interface ReadStats {
+  name: ReadNameStats[];
+  /** Notes named wrong most often, as [MIDI written, clef, misses], most missed first. */
+  missed: { midi: number; clef: 'treble' | 'bass'; misses: number }[];
+  intervals: IntervalStat[];
+  /** Mean drift per phrase (cents, negative = flat), over phrases whose drift was measured. */
+  drift: { phrases: number; mean: number | null; meanAbs: number | null };
+}
+
+export function readStats(entries: readonly HistoryEntry[]): ReadStats {
+  const names = entries.filter((e) => e.exercise === 'read-name');
+  const median = (xs: number[]) => {
+    if (xs.length === 0) return null;
+    const s = [...xs].sort((a, b) => a - b);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+  };
+  const name = (['treble', 'bass'] as const).flatMap((clef) => {
+    const es = names.filter((e) => e.clef === clef);
+    if (es.length === 0) return [];
+    const right = es.filter((e) => e.outcome === 'correct');
+    return [{ clef, answered: es.length, accuracy: right.length / es.length, medianMs: median(right.map((e) => e.responseMs)) }];
+  });
+  const misses = new Map<string, { midi: number; clef: 'treble' | 'bass'; misses: number }>();
+  for (const e of names) {
+    if (e.outcome !== 'incorrect' || e.clef === null || e.targetMidi === null) continue;
+    const id = `${e.clef}:${e.targetMidi}`;
+    const m = misses.get(id) ?? { midi: e.targetMidi, clef: e.clef, misses: 0 };
+    m.misses += 1;
+    misses.set(id, m);
+  }
+  const sings = entries.filter((e) => e.exercise === 'read-sing' && e.writtenInterval !== null && e.helped !== true);
+  const byInterval = new Map<number, IntervalStat>();
+  for (const e of sings) {
+    const st = byInterval.get(e.writtenInterval!) ?? { semitones: e.writtenInterval!, sung: 0, correct: 0 };
+    st.sung += 1;
+    if (e.outcome === 'correct') st.correct += 1;
+    byInterval.set(e.writtenInterval!, st);
+  }
+  const drifts = entries.flatMap((e) => (e.exercise === 'read-sing' && e.driftCents !== null ? [e.driftCents] : []));
+  const mean = (xs: number[]) => (xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  return {
+    name,
+    missed: [...misses.values()].sort((a, b) => b.misses - a.misses).slice(0, 6),
+    intervals: [...byInterval.values()].sort((a, b) => Math.abs(a.semitones) - Math.abs(b.semitones) || b.semitones - a.semitones),
+    drift: { phrases: drifts.length, mean: mean(drifts), meanAbs: mean(drifts.map(Math.abs)) },
+  };
+}
+
 /** Validate stored history, dropping malformed entries. */
 export function sanitizeHistory(input: unknown): HistoryEntry[] {
   if (!Array.isArray(input)) return [];
@@ -324,6 +480,12 @@ export function sanitizeHistory(input: unknown): HistoryEntry[] {
       tempoErrorPct: tempo ? num(e.tempoErrorPct) : null,
       targetTerm: tempo && typeof e.targetTerm === 'string' ? e.targetTerm : null,
       answerTerm: tempo && typeof e.answerTerm === 'string' ? e.answerTerm : null,
+      stage: typeof e.stage === 'string' ? e.stage : null,
+      clef: e.clef === 'treble' || e.clef === 'bass' ? e.clef : null,
+      writtenInterval: num(e.writtenInterval),
+      intervalCents: num(e.intervalCents),
+      driftCents: num(e.driftCents),
+      helped: typeof e.helped === 'boolean' ? e.helped : null,
       responseMs: e.responseMs,
     });
   }

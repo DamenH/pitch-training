@@ -18,6 +18,12 @@ export class PitchCapture {
   private lastFrame = -Infinity;
   private earliest = -Infinity;
 
+  private readonly holdMs: number;
+
+  constructor(holdMs = CAPTURE_HOLD_MS) {
+    this.holdMs = holdMs;
+  }
+
   reset(now = -Infinity): CaptureState {
     this.anchor = null;
     this.samples = [];
@@ -55,13 +61,13 @@ export class PitchCapture {
     }
     this.lastAccepted = now;
     this.samples.push(stable.midi);
-    if (this.elapsed >= CAPTURE_HOLD_MS) {
+    if (this.elapsed >= this.holdMs) {
       const sorted = [...this.samples].sort((a, b) => a - b);
       const middle = sorted.length >> 1;
       const midi = sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
       const pitch = Object.freeze({ midi, frequency: midiToFrequency(midi), time: now, since: now - this.elapsed });
       return this.state = { phase: 'locked', progress: 1, pitch };
     }
-    return this.state = { phase: 'holding', progress: this.elapsed / CAPTURE_HOLD_MS, pitch: null };
+    return this.state = { phase: 'holding', progress: this.elapsed / this.holdMs, pitch: null };
   }
 }

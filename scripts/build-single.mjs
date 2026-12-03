@@ -62,7 +62,10 @@ for (const item of output) {
 }
 const icon = `data:image/svg+xml;base64,${(await readFile(new URL('../public/icon.svg', import.meta.url))).toString('base64')}`;
 html = html.replace('href="./icon.svg"', `href="${icon}"`);
-const license = await readFile(new URL('LICENSE.txt', sampleDirectory), 'utf8');
+const license = [
+  await readFile(new URL('LICENSE.txt', sampleDirectory), 'utf8'),
+  await readFile(new URL('../public/notation-LICENSE.txt', import.meta.url), 'utf8'),
+].join('\n\n');
 assert(!license.includes('-->'));
 html = html.replace('</head>', `<!--\n${license}\n-->\n</head>`);
 assert(!/<script\b[^>]*src=/.test(html), 'External script left in HTML.');

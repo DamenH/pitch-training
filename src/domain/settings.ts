@@ -26,6 +26,11 @@ export type TempoTuneLevel = 'anchor' | 'shown';
 export type TempoIdentifyAnswer = 'term' | 'number';
 /** Tempo exercises: how a target tempo is written (a term counts anywhere in its band). */
 export type TempoTargetStyle = 'number' | 'mark' | 'term';
+/** Read → Sing: the clef phrases are written in. Auto picks bass or treble from the vocal range. */
+export type ReadClefChoice = 'auto' | 'treble' | 'bass';
+export const READ_CLEF_CHOICES: readonly ReadClefChoice[] = ['auto', 'treble', 'bass'];
+/** Read → Sing: what sounds before a phrase to set the key. */
+export type ReadKeyReference = 'chord' | 'note';
 /** Reference keyboard: how many octaves to show side by side on wide screens. */
 export type ReferenceOctaves = 1 | 2 | 3;
 
@@ -76,6 +81,16 @@ export interface Settings {
   tempoAnchorBpm: number;
   tempoTuneLevel: TempoTuneLevel;
   tempoIdentifyAnswer: TempoIdentifyAnswer;
+  /** Test → Sing: show the live pitch meter while singing (practice: nothing is scored). */
+  testLivePitch: boolean;
+  readClef: ReadClefChoice;
+  /** Read → Name: play the note once it is answered. */
+  readPlayOnAnswer: boolean;
+  /** Read → Sing: ± cents an interval may be off and still count. */
+  readToleranceCents: number;
+  readKeyReference: ReadKeyReference;
+  /** Read → Sing: show where your voice is on the staff while you sing. */
+  readShowPitch: boolean;
 }
 
 export const OCTAVE_MIN = 1;
@@ -95,6 +110,8 @@ export const ANCHOR_OCTAVE_MAX = 6;
 export const TEMPO_MIN_SPAN = 20;
 export const TEMPO_TOLERANCE_MIN = 1;
 export const TEMPO_TOLERANCE_MAX = 20;
+export const READ_TOLERANCE_MIN = 20;
+export const READ_TOLERANCE_MAX = 80;
 
 export interface VocalPreset {
   id: string;
@@ -147,6 +164,12 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   tempoAnchorBpm: 120,
   tempoTuneLevel: 'anchor',
   tempoIdentifyAnswer: 'term',
+  testLivePitch: false,
+  readClef: 'auto',
+  readPlayOnAnswer: true,
+  readToleranceCents: 40,
+  readKeyReference: 'chord',
+  readShowPitch: false,
 });
 
 export function defaultSettings(): Settings {
@@ -238,6 +261,14 @@ export function sanitizeSettings(input: unknown): Settings {
     tempoAnchorBpm: Math.round(clamp(num(raw.tempoAnchorBpm, d.tempoAnchorBpm), BPM_MIN, BPM_MAX)),
     tempoTuneLevel: oneOf(raw.tempoTuneLevel, ['anchor', 'shown'] as const, d.tempoTuneLevel),
     tempoIdentifyAnswer: oneOf(raw.tempoIdentifyAnswer, ['term', 'number'] as const, d.tempoIdentifyAnswer),
+    testLivePitch: typeof raw.testLivePitch === 'boolean' ? raw.testLivePitch : d.testLivePitch,
+    readClef: oneOf(raw.readClef, READ_CLEF_CHOICES, d.readClef),
+    readPlayOnAnswer: typeof raw.readPlayOnAnswer === 'boolean' ? raw.readPlayOnAnswer : d.readPlayOnAnswer,
+    readToleranceCents: Math.round(
+      clamp(num(raw.readToleranceCents, d.readToleranceCents), READ_TOLERANCE_MIN, READ_TOLERANCE_MAX),
+    ),
+    readKeyReference: oneOf(raw.readKeyReference, ['chord', 'note'] as const, d.readKeyReference),
+    readShowPitch: typeof raw.readShowPitch === 'boolean' ? raw.readShowPitch : d.readShowPitch,
   };
 }
 
