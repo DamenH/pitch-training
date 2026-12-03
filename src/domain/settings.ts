@@ -1,5 +1,6 @@
 import { ALL_PITCH_CLASSES, NATURAL_PITCH_CLASSES, toPitchClass, type PitchClass, type Spelling } from './music';
 import { BPM_MAX, BPM_MIN } from './tempo';
+import { STRICTNESS_LEVELS, type Strictness } from './noteSegmenter';
 
 export type ScoringPolicy = 'pitch-class' | 'exact';
 export type ReplayPolicy = 'unlimited' | 'single';
@@ -86,8 +87,8 @@ export interface Settings {
   readClef: ReadClefChoice;
   /** Read → Name: play the note once it is answered. */
   readPlayOnAnswer: boolean;
-  /** Read → Sing: ± cents an interval may be off and still count. */
-  readToleranceCents: number;
+  /** Read → Sing: how notes are heard and scored (see noteSegmenter STRICTNESS). */
+  readStrictness: Strictness;
   readKeyReference: ReadKeyReference;
   /** Read → Sing: show where your voice is on the staff while you sing. */
   readShowPitch: boolean;
@@ -110,8 +111,6 @@ export const ANCHOR_OCTAVE_MAX = 6;
 export const TEMPO_MIN_SPAN = 20;
 export const TEMPO_TOLERANCE_MIN = 1;
 export const TEMPO_TOLERANCE_MAX = 20;
-export const READ_TOLERANCE_MIN = 20;
-export const READ_TOLERANCE_MAX = 80;
 
 export interface VocalPreset {
   id: string;
@@ -167,7 +166,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   testLivePitch: false,
   readClef: 'auto',
   readPlayOnAnswer: true,
-  readToleranceCents: 40,
+  readStrictness: 'standard',
   readKeyReference: 'chord',
   readShowPitch: false,
 });
@@ -185,6 +184,12 @@ function clamp(value: number, min: number, max: number): number {
 
 function num(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+/** Settings saved before strictness levels kept a tolerance in cents: pick the nearest level. */
+function strictnessFromTolerance(value: unknown): Strictness | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return value >= 50 ? 'relaxed' : value <= 25 ? 'strict' : 'standard';
 }
 
 function oneOf<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
@@ -264,9 +269,7 @@ export function sanitizeSettings(input: unknown): Settings {
     testLivePitch: typeof raw.testLivePitch === 'boolean' ? raw.testLivePitch : d.testLivePitch,
     readClef: oneOf(raw.readClef, READ_CLEF_CHOICES, d.readClef),
     readPlayOnAnswer: typeof raw.readPlayOnAnswer === 'boolean' ? raw.readPlayOnAnswer : d.readPlayOnAnswer,
-    readToleranceCents: Math.round(
-      clamp(num(raw.readToleranceCents, d.readToleranceCents), READ_TOLERANCE_MIN, READ_TOLERANCE_MAX),
-    ),
+    readStrictness: oneOf(raw.readStrictness, STRICTNESS_LEVELS, strictnessFromTolerance(raw.readToleranceCents) ?? d.readStrictness),
     readKeyReference: oneOf(raw.readKeyReference, ['chord', 'note'] as const, d.readKeyReference),
     readShowPitch: typeof raw.readShowPitch === 'boolean' ? raw.readShowPitch : d.readShowPitch,
   };

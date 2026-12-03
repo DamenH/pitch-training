@@ -9,8 +9,6 @@
   } from '../domain/music';
   import {
     allPitchClasses,
-    READ_TOLERANCE_MAX,
-    READ_TOLERANCE_MIN,
     type ReadClefChoice,
     DURATION_MAX,
     DURATION_MIN,
@@ -40,6 +38,7 @@
     type Waveform,
   } from '../domain/settings';
   import { BPM_MAX, BPM_MIN, termForBpm } from '../domain/tempo';
+  import { STRICTNESS, STRICTNESS_LEVELS, type Strictness } from '../domain/noteSegmenter';
   import { settings } from '../lib/settings.svelte';
   import { playMidi } from '../lib/playback';
   import { onPress } from '../lib/native';
@@ -433,9 +432,13 @@
       </select>
     </label>
     <label class="field item">
-      <span>Interval tolerance <output>±{s.readToleranceCents}¢</output></span>
-      <input type="range" min={READ_TOLERANCE_MIN} max={READ_TOLERANCE_MAX} step="5" value={s.readToleranceCents}
-        oninput={(e) => settings.update({ readToleranceCents: Number(e.currentTarget.value) })} />
+      <span>Singing strictness</span>
+      <select value={s.readStrictness} onchange={(e) => settings.update({ readStrictness: e.currentTarget.value as Strictness })}>
+        {#each STRICTNESS_LEVELS as level (level)}
+          <option value={level}>{STRICTNESS[level].label}</option>
+        {/each}
+      </select>
+      <small class="muted">{STRICTNESS[s.readStrictness].description}</small>
     </label>
     <label class="item toggle">
       <span>Play the note after naming it</span>

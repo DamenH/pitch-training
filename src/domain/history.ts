@@ -3,6 +3,7 @@ import type { ExerciseResult, Question } from './exercise';
 import type { TuneResult, TuneRound } from './anchor';
 import type { ScoringPolicy } from './settings';
 import type { TempoResult, TempoTarget } from './tempo';
+import { STRICTNESS_LEVELS, type Strictness } from './noteSegmenter';
 
 export type TempoExercise = 'identify-tempo' | 'tune-tempo' | 'test-tap';
 export type ReadExercise = 'read-name' | 'read-sing';
@@ -72,12 +73,16 @@ export interface HistoryEntry {
   driftCents: number | null;
   /** Read sing only: sung after a hint. */
   helped: boolean | null;
+  /** Read sing only: how long the note took to settle on its scored pitch (ms). */
+  settleMs: number | null;
+  /** Read sing only: the strictness level it was sung at. */
+  strictness: Strictness | null;
   /** Milliseconds from question start (identify: first playback) to submission. */
   responseMs: number;
 }
 
 const NO_TEMPO = { targetBpm: null, answerBpm: null, tempoErrorPct: null, targetTerm: null, answerTerm: null } as const;
-const NO_READ = { stage: null, clef: null, writtenInterval: null, intervalCents: null, driftCents: null, helped: null } as const;
+const NO_READ = { stage: null, clef: null, writtenInterval: null, intervalCents: null, driftCents: null, helped: null, settleMs: null, strictness: null } as const;
 
 export function entryFromResult(
   question: Question,
@@ -222,6 +227,8 @@ export function entryFromReadName(
     intervalCents: null,
     driftCents: null,
     helped: null,
+    settleMs: null,
+    strictness: null,
     responseMs: Math.max(0, Math.round(opts.responseMs)),
   };
 }
@@ -237,6 +244,8 @@ export function entryFromReadSing(opts: {
   correct: boolean;
   helped: boolean;
   driftCents: number | null;
+  settleMs?: number | null;
+  strictness?: Strictness | null;
   responseMs: number;
   date?: Date;
 }): HistoryEntry {
@@ -261,6 +270,8 @@ export function entryFromReadSing(opts: {
     intervalCents: Math.round(opts.intervalCents),
     driftCents: opts.driftCents === null ? null : Math.round(opts.driftCents),
     helped: opts.helped,
+    settleMs: opts.settleMs == null ? null : Math.max(0, Math.round(opts.settleMs)),
+    strictness: opts.strictness ?? null,
     responseMs: Math.max(0, Math.round(opts.responseMs)),
   };
 }
@@ -398,6 +409,8 @@ export interface ReadStats {
   intervals: IntervalStat[];
   /** Mean drift per phrase (cents, negative = flat), over phrases whose drift was measured. */
   drift: { phrases: number; mean: number | null; meanAbs: number | null };
+  /** Typical time to settle on a sung note (ms), over notes where it was measured. */
+  settle: { notes: number; medianMs: number | null };
 }
 
 export function readStats(entries: readonly HistoryEntry[]): ReadStats {
@@ -432,11 +445,13 @@ export function readStats(entries: readonly HistoryEntry[]): ReadStats {
   }
   const drifts = entries.flatMap((e) => (e.exercise === 'read-sing' && e.driftCents !== null ? [e.driftCents] : []));
   const mean = (xs: number[]) => (xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const settles = entries.flatMap((e) => (e.exercise === 'read-sing' && e.settleMs !== null ? [e.settleMs] : []));
   return {
     name,
     missed: [...misses.values()].sort((a, b) => b.misses - a.misses).slice(0, 6),
     intervals: [...byInterval.values()].sort((a, b) => Math.abs(a.semitones) - Math.abs(b.semitones) || b.semitones - a.semitones),
     drift: { phrases: drifts.length, mean: mean(drifts), meanAbs: mean(drifts.map(Math.abs)) },
+    settle: { notes: settles.length, medianMs: median(settles) },
   };
 }
 
@@ -486,6 +501,8 @@ export function sanitizeHistory(input: unknown): HistoryEntry[] {
       intervalCents: num(e.intervalCents),
       driftCents: num(e.driftCents),
       helped: typeof e.helped === 'boolean' ? e.helped : null,
+      settleMs: num(e.settleMs),
+      strictness: STRICTNESS_LEVELS.includes(e.strictness as Strictness) ? (e.strictness as Strictness) : null,
       responseMs: e.responseMs,
     });
   }

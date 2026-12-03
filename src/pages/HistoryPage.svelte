@@ -248,6 +248,12 @@
               over {reading.drift.phrases} {reading.drift.phrases === 1 ? 'phrase' : 'phrases'}. Drift never counts against reading.
             </p>
           {/if}
+          {#if reading.settle.medianMs !== null}
+            <p class="muted small">
+              Time to find a note: {(reading.settle.medianMs / 1000).toFixed(1)} s typically, over {reading.settle.notes}
+              {reading.settle.notes === 1 ? 'note' : 'notes'}.
+            </p>
+          {/if}
         {/if}
       </section>
     {/if}

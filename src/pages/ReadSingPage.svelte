@@ -28,7 +28,7 @@
     type PhraseResult,
   } from '../domain/readSing';
   import { keyName, letterName, stepForMidi } from '../domain/notation';
-  import { NoteSegmenter } from '../domain/noteSegmenter';
+  import { NoteSegmenter, strictnessRules, type SungNote } from '../domain/noteSegmenter';
   import { entryFromReadSing } from '../domain/history';
   import { stopAll } from '../audio/synth';
   import { history } from '../lib/history.svelte';
@@ -52,6 +52,7 @@
   const stageId = $derived(readProgress.value.sing.current);
   const stage = $derived(singStage(stageId));
   const stageNumber = $derived(SING_STAGES.findIndex((x) => x.id === stageId) + 1);
+  const rules = $derived(strictnessRules(s.readStrictness));
 
   function fresh(): Phrase {
     const v = settings.value;
@@ -68,9 +69,12 @@
   type Phase = 'ready' | 'intro' | 'singing' | 'done';
   let phase = $state<Phase>('ready');
   let sung = $state<number[]>([]);
+  /** How long each sung note took to settle (ms). */
+  let settles = $state<number[]>([]);
   let helped = $state<boolean[]>([]);
   let result = $state<PhraseResult | null>(null);
-  let progress = $state(0);
+  /** A note is being sung and hasn't ended yet. */
+  let hearing = $state(false);
   let playing = $state<number | null>(null);
   let phrases = $state(saved?.phrases ?? 0);
   let right = $state(saved?.right ?? 0);
@@ -81,7 +85,8 @@
   let prompt = $state<null | { kind: 'mastered' | 'struggling'; target: string }>(null);
   let startedAt = 0;
 
-  const segmenter = new NoteSegmenter();
+  const segmenter = new NoteSegmenter(untrack(() => settings.value.readStrictness));
+  $effect(() => segmenter.setLevel(s.readStrictness));
   const cursor = $derived(phase === 'singing' ? sung.length : null);
   /** Octaves between the played given note and your echo of it, once you've sung it. */
   const echoOctave = $derived(sung.length > 0 ? Math.round((sung[0]! - phrase.sounding[0]!) / 12) : 0);
@@ -93,17 +98,18 @@
     untrack(() => {
       if (readAudio.playing) {
         segmenter.mute(performance.now());
-        progress = 0;
+        hearing = false;
         return;
       }
       const step = segmenter.push(live);
-      progress = step.state.progress;
+      hearing = step.open;
       if (step.note !== null) addNote(step.note);
     });
   });
 
-  function addNote(midi: number) {
-    sung = [...sung, midi];
+  function addNote(note: SungNote) {
+    sung = [...sung, note.midi];
+    settles = [...settles, note.settleMs];
     haptic('tap');
     if (sung.length >= phrase.notes.length) {
       finish();
@@ -121,9 +127,10 @@
     }
     prompt = null;
     sung = [];
+    settles = [];
     helped = [];
     result = null;
-    progress = 0;
+    hearing = false;
     phase = 'intro';
     const id = phrase.id;
     await playKeyIntro(phrase);
@@ -162,8 +169,9 @@
 
   function finish() {
     phase = 'done';
-    progress = 0;
-    const r = scorePhrase(phrase, sung, s.readToleranceCents, helped);
+    hearing = false;
+    const level = s.readStrictness;
+    const r = scorePhrase(phrase, sung, rules.toleranceCents, helped);
     result = r;
     const ms = performance.now() - startedAt;
     phrases += 1;
@@ -176,7 +184,7 @@
       if (r.echoOk) right += 1;
       history.add(entryFromReadSing({
         stage: id, clef: phrase.clef, targetMidi: phrase.sounding[0]! + 12 * r.echoOctave, sungMidi: sung[0]!,
-        writtenInterval: 0, intervalCents: r.echoCents, correct: r.echoOk, helped: false, driftCents: null, responseMs: ms,
+        writtenInterval: 0, intervalCents: r.echoCents, correct: r.echoOk, helped: false, driftCents: null, settleMs: settles[0] ?? null, strictness: level, responseMs: ms,
       }));
       outcome = readProgress.record('sing', id, { correct: r.echoOk, ms: 0 }, rule);
     } else {
@@ -189,7 +197,7 @@
         history.add(entryFromReadSing({
           stage: id, clef: phrase.clef, targetMidi: phrase.sounding[iv.index]! + 12 * r.echoOctave, sungMidi: sung[iv.index]!,
           writtenInterval: iv.written, intervalCents: iv.cents, correct: good, helped: iv.helped,
-          driftCents: last ? r.drift : null, responseMs: ms,
+          driftCents: last ? r.drift : null, settleMs: settles[iv.index] ?? null, strictness: level, responseMs: ms,
         }));
         o = readProgress.record('sing', id, { correct: good, ms: 0, helped: iv.helped }, rule, [{ id: intervalId(iv.written), correct: good }]);
         if (o.newlyMastered || o.struggling) outcome = o;
@@ -287,6 +295,7 @@
     if (phase === 'intro') return 'Listen…';
     if (phase !== 'singing') return '';
     if (readAudio.playing) return 'Listening paused while the app plays';
+    if (hearing) return rules.moveMs === null ? 'Pause when you’re on the note' : 'Pause, or hold the next note, when you’re on it';
     if (sung.length === 0) return phrase.notes.length === 1 ? 'Sing the note back' : 'Sing the given note back';
     return `Sing note ${sung.length + 1} of ${phrase.notes.length}`;
   });
@@ -315,6 +324,16 @@
       });
   });
 
+  /** Notes that took longer to find than the level allows for: worth knowing, never a mark against you. */
+  const slow = $derived.by(() => {
+    if (!result) return '';
+    const names = settles.flatMap((ms, i) =>
+      ms > rules.settleMs && phrase.notes[i] ? [`${letterName(phrase.notes[i])} (${(ms / 1000).toFixed(1)} s)`] : [],
+    );
+    if (names.length === 0) return '';
+    return `Took a while to find: ${names.join(', ')}. That doesn’t count against you; landing straight on the note comes with practice.`;
+  });
+
   const promptText = $derived.by(() => {
     if (!prompt) return '';
     const target = singStage(prompt.target);
@@ -339,7 +358,7 @@
 
   <div class="stage-area">
     <p class="key muted small">
-      {[keyName(phrase.key), octaveNote, phrase.stage !== stageId ? `review from ${singStage(phrase.stage).title}` : ''].filter(Boolean).join(' · ')}
+      {[keyName(phrase.key), octaveNote, phrase.stage !== stageId ? `review from ${singStage(phrase.stage).title}` : '', s.readStrictness === 'standard' ? '' : rules.label].filter(Boolean).join(' · ')}
     </p>
     {#key phrase.id}
       <Staff clef={phrase.clef} keySig={phrase.key} label={staffLabel} {notes} {cursor} {live} size="medium" />
@@ -347,7 +366,7 @@
     <div class="listen" aria-live="polite">
       {#if status}<p class="status">{status}</p>{/if}
       {#if phase === 'singing'}
-        <progress aria-label="Note capture progress" value={progress} max="1"></progress>
+        <span class="hearing" class:on={hearing}>{hearing ? 'Hearing you' : 'Listening'}</span>
       {/if}
     </div>
   </div>
@@ -372,14 +391,16 @@
           <p class="small">You sang an octave {result.echoOctave < 0 ? 'lower' : 'higher'} than played. That’s fine: the phrase was scored in your octave.</p>
         {/if}
         {#each misses as line, i (i)}<p class="small">{line}</p>{/each}
-        {#if result.drift !== null && Math.abs(result.drift) > s.readToleranceCents}
+        {#if slow}<p class="small slow">{slow}</p>{/if}
+        {#if result.drift !== null && Math.abs(result.drift) > rules.toleranceCents}
           <p class="small">You drifted {signedCents(Math.round(result.drift))} ({result.drift > 0 ? 'sharp' : 'flat'}) by the end. The reading was right; that’s tuning.</p>
         {/if}
       </div>
     {:else if phase === 'ready' && phrases === 0}
       <p class="muted small intro">
-        Start plays the home chord and the first note. Sing the first note back, then each note in turn, at your own pace. Hold each note
-        until the bar fills. Stuck? <strong>Hint</strong> plays the next note.
+        Start plays the home chord and the first note. Sing the first note back, then each note in turn, at your own pace. Take your
+        time to find each note, then pause briefly before the next: the end of the note is what counts. Stuck? <strong>Hint</strong>
+        plays the next note.
       </p>
     {/if}
     {#if moreHelp && phase !== 'done'}
@@ -509,9 +530,29 @@
     font-weight: 600;
     text-align: center;
   }
-  .listen progress {
-    width: min(240px, 70%);
-    height: 6px;
+  .hearing {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .hearing::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.5;
+    transition: background 120ms, opacity 120ms, transform 120ms;
+  }
+  .hearing.on {
+    color: var(--text);
+  }
+  .hearing.on::before {
+    background: var(--accent);
+    opacity: 1;
+    transform: scale(1.3);
   }
   .feedback {
     display: flex;

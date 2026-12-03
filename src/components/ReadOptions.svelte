@@ -1,6 +1,7 @@
 <script lang="ts">
   import Sheet from './Sheet.svelte';
-  import { READ_TOLERANCE_MAX, READ_TOLERANCE_MIN, type ReadClefChoice } from '../domain/settings';
+  import type { ReadClefChoice } from '../domain/settings';
+  import { STRICTNESS, STRICTNESS_LEVELS } from '../domain/noteSegmenter';
   import { clefForVoice } from '../domain/readSing';
   import { noteName } from '../domain/music';
   import { settings } from '../lib/settings.svelte';
@@ -58,11 +59,19 @@
       </div>
     </fieldset>
 
-    <label class="field">
-      <span>An interval counts within <output>±{s.readToleranceCents}¢</output></span>
-      <input type="range" min={READ_TOLERANCE_MIN} max={READ_TOLERANCE_MAX} step="5" value={s.readToleranceCents}
-        oninput={(e) => settings.update({ readToleranceCents: Number(e.currentTarget.value) })} />
-    </label>
+    <fieldset class="field">
+      <legend>Strictness</legend>
+      <div class="segmented">
+        {#each STRICTNESS_LEVELS as level (level)}
+          <label class:checked={s.readStrictness === level}>
+            <input type="radio" name="read-strictness" value={level} checked={s.readStrictness === level}
+              onchange={() => settings.update({ readStrictness: level })} />
+            {STRICTNESS[level].label}
+          </label>
+        {/each}
+      </div>
+    </fieldset>
+    <p class="muted small">{STRICTNESS[s.readStrictness].description}</p>
 
     <label class="toggle">
       <span class="toggle-copy">
@@ -99,9 +108,5 @@
   }
   .toggle-copy small {
     color: var(--text-muted);
-  }
-  output {
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
   }
 </style>

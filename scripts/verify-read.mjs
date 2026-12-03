@@ -102,14 +102,22 @@ function nearest(letters, start = 48) {
   });
 }
 
-async function singPhrase(page, mic, midis) {
+/** Sings each note and pauses after it. `search` first sings this far off the note, as if finding it. */
+async function singPhrase(page, mic, midis, search = 0) {
   for (const [i, midi] of midis.entries()) {
+    if (search) {
+      await mic.sing(midi + search);
+      await page.waitForTimeout(350);
+    }
     await mic.sing(midi);
-    // Each note is taken once the capture bar fills; the status moves on to the next note.
-    if (i + 1 < midis.length) await expect(page.locator('.listen .status')).toHaveText(`Sing note ${i + 2} of ${midis.length}`, { timeout: 5000 });
-    else await expect(page.locator('.feedback .verdict')).toBeVisible({ timeout: 5000 });
+    // A note stays open while it is sung; pausing ends it and the status moves on to the next note.
+    await expect(page.locator('.listen .hearing')).toHaveText('Hearing you', { timeout: 3000 });
+    await page.waitForTimeout(700);
+    await expect(page.locator('.listen .status')).toHaveText('Pause, or hold the next note, when you’re on it');
     await mic.quiet();
-    await page.waitForTimeout(250);
+    if (i + 1 < midis.length) await expect(page.locator('.listen .status')).toHaveText(`Sing note ${i + 2} of ${midis.length}`, { timeout: 3000 });
+    else await expect(page.locator('.feedback .verdict')).toBeVisible({ timeout: 3000 });
+    await page.waitForTimeout(150);
   }
 }
 
@@ -125,8 +133,10 @@ export async function verifyReadSing(page, url) {
   await expect(status).toHaveText('Sing the note back', { timeout: 15000 });
   const [given] = await phraseLetters(page);
   await mic.sing(nearest([given], 48)[0]);
-  await expect(page.locator('.feedback .verdict')).toContainText('On the note', { timeout: 5000 });
+  await page.waitForTimeout(800);
+  await expect(page.locator('.feedback .verdict')).toHaveCount(0);
   await mic.quiet();
+  await expect(page.locator('.feedback .verdict')).toContainText('On the note', { timeout: 3000 });
 
   // Steps from home: two intervals, both right, then again with the last one a semitone sharp.
   await chip.click();
@@ -155,6 +165,19 @@ export async function verifyReadSing(page, url) {
   await expect(page.locator('.feedback .verdict')).toContainText('1 of 2 intervals right');
   await expect(page.locator('svg.staff .note.bad')).toHaveCount(1);
   await expect(page.locator('.feedback .verdict')).toContainText('you sang');
+
+  // Finding each note from a little below counts: only the settled end of a note is scored.
+  await page.getByRole('button', { name: 'Again', exact: true }).click();
+  await expect(status).toHaveText('Sing the given note back', { timeout: 15000 });
+  await singPhrase(page, mic, midis, -0.7);
+  await expect(page.locator('.feedback .verdict')).toContainText('2 of 2 intervals right');
+
+  // Strictness is chosen in Options and shown beside the key when it isn't Standard.
+  await page.getByRole('button', { name: 'Options', exact: true }).click();
+  await page.getByRole('radio', { name: 'Relaxed' }).check({ force: true });
+  await expect(page.getByText('Take your time to find each note.')).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('.stage-area .key')).toContainText('Relaxed');
   await mic.restore();
 
   await page.goto(`${url}#/history`);
@@ -162,5 +185,5 @@ export async function verifyReadSing(page, url) {
   await expect(reading).toContainText('Naming, treble clef');
   await expect(reading.getByRole('list', { name: 'Sung intervals' })).toContainText('up');
   await expect(page.locator('.recent')).toContainText('Read sing');
-  console.log('  read sing: echo, stepwise phrase, capture paused during playback, interval scoring and history passed');
+  console.log('  read sing: echo, notes ending on a pause, finding the note, capture paused during playback, interval scoring, strictness and history passed');
 }

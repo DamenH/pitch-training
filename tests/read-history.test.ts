@@ -5,9 +5,13 @@ import { sanitizeSettings } from '../src/domain/settings';
 describe('Read settings', () => {
   it('default and clamp', () => {
     const d = sanitizeSettings({});
-    expect(d).toMatchObject({ testLivePitch: false, readClef: 'auto', readPlayOnAnswer: true, readToleranceCents: 40, readKeyReference: 'chord', readShowPitch: false });
-    const odd = sanitizeSettings({ readClef: 'alto', readToleranceCents: 500, readKeyReference: 'x', testLivePitch: 'yes' });
-    expect(odd).toMatchObject({ readClef: 'auto', readToleranceCents: 80, readKeyReference: 'chord', testLivePitch: false });
+    expect(d).toMatchObject({ testLivePitch: false, readClef: 'auto', readPlayOnAnswer: true, readStrictness: 'standard', readKeyReference: 'chord', readShowPitch: false });
+    const odd = sanitizeSettings({ readClef: 'alto', readStrictness: 'lax', readKeyReference: 'x', testLivePitch: 'yes' });
+    expect(odd).toMatchObject({ readClef: 'auto', readStrictness: 'standard', readKeyReference: 'chord', testLivePitch: false });
+    // The old tolerance slider maps onto the nearest level.
+    expect(sanitizeSettings({ readToleranceCents: 60 }).readStrictness).toBe('relaxed');
+    expect(sanitizeSettings({ readToleranceCents: 20 }).readStrictness).toBe('strict');
+    expect(sanitizeSettings({ readToleranceCents: 40 }).readStrictness).toBe('standard');
   });
 });
 
@@ -40,5 +44,16 @@ describe('Read history', () => {
       { semitones: -2, sung: 2, correct: 2 },
     ]);
     expect(r.drift).toEqual({ phrases: 2, mean: -10, meanAbs: 30 });
+    expect(r.settle).toEqual({ notes: 0, medianMs: null });
+  });
+  it('keeps how long each note took to find, and the level it was sung at', () => {
+    const at = (settleMs: number) => entryFromReadSing({
+      stage: 'five-steps', clef: 'treble', targetMidi: 62, sungMidi: 62, writtenInterval: 2, intervalCents: 0, correct: true,
+      helped: false, driftCents: null, settleMs, strictness: 'relaxed', responseMs: 4000,
+    });
+    const entries = [at(200.4), at(900), at(1400)];
+    expect(sanitizeHistory(JSON.parse(JSON.stringify(entries)))).toEqual(entries);
+    expect(entries[0]).toMatchObject({ settleMs: 200, strictness: 'relaxed' });
+    expect(readStats(entries).settle).toEqual({ notes: 3, medianMs: 900 });
   });
 });
